@@ -313,6 +313,10 @@ void sys_led_show(void) {
     if (game_mode_enable) {
         side_pos_ind(LEFT_SIDE, 2, IND_GAME);                // game mode
     }
+    // right: Fn lock lights the whole strip (number row acts as Fn + key)
+    if (fn_lock) {
+        for (uint8_t p = 0; p < SIDE_LINE; p++) { side_pos_ind(RIGHT_SIDE, p, IND_FNLOCK); }
+    }
     // right: next to the numpad
     if (num) {
         side_pos_ind(RIGHT_SIDE, 0, IND_WHITE);              // Num Lock

@@ -150,6 +150,10 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
         return false;
     }
 
+    if (!process_fn_lock(keycode, record)) {
+        return false;
+    }
+
     if (!process_record_nuphy(keycode, record)) {
         return false;
     }

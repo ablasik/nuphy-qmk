@@ -202,6 +202,7 @@ typedef struct
 #define IND_BAT_HI  0x00, 0x80, 0x00 // battery > 80%
 #define IND_BAT_MID 0x80, 0x60, 0x00 // battery > 50%
 #define IND_BAT_LO  0x80, 0x28, 0x00 // battery > 20%
+#define IND_FNLOCK  0x50, 0x00, 0x90 // violet: Fn lock (whole right strip)
 
 _Static_assert(sizeof(user_config_t) == EECONFIG_KB_DATA_SIZE, "Mismatch in user EECONFIG stored data");
 
@@ -299,6 +300,8 @@ void    dial_sw_fast_scan(void);
 void    toggle_link_os(void);
 void    link_prev(void);
 void    toggle_link_frow(void);
+bool    process_fn_lock(uint16_t keycode, keyrecord_t *record);
+extern bool fn_lock;
 void    toggle_link_awake(uint8_t led);
 bool    keep_awake(void);
 void    keep_awake_task(void);
