@@ -4,6 +4,12 @@ All notable changes to the nuphy-qmk firmware. The format follows [Keep a Change
 
 Write entries for people who type on the keyboard: what changes for them, not how the code changed. Note which boards an entry applies to when it isn't all of them.
 
+## [Unreleased]
+
+### Added
+
+- Air60 V2: Fn lock. Tap Fn twice and the number row works as if Fn were held (brightness, media, volume and the other Fn keys); tap Fn twice again to turn it off. Shift, Ctrl, Option or Cmd + a number key still work as usual. The right side strip lights violet while Fn lock is on.
+
 ## [1.2.6] - 2026-11-15
 
 ### Fixed

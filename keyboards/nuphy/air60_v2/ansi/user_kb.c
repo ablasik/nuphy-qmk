@@ -415,6 +415,100 @@ uint16_t keymap_key_to_keycode(uint8_t layer, keypos_t key) {
 }
 #endif
 
+/**
+ * @brief  Fn lock (no F row): double-tap Fn, alone, to toggle. While on, a bare
+ *         number-row key (1-0, -, =) acts as Fn + that key, read from the Fn layer
+ *         so VIA remaps follow. With a modifier or Fn held the key is unchanged.
+ *         Fn-layer keys that are transparent, or that only QMK's own keycode
+ *         handling understands (e.g. RM_*), are not replayed: the key stays normal.
+ */
+#define FN_LOCK_TAP_MS    200 // max hold for one Fn tap
+#define FN_LOCK_DOUBLE_MS 400 // max time from first tap release to second
+
+bool fn_lock = false;
+
+static uint16_t fn_lock_held[12]; // what each number-row key sent on press, KC_NO = normal
+static bool     fn_lock_busy;     // set while we replay a key through process_record_kb
+
+static int8_t number_row_index(uint16_t kc) {
+    if (kc >= KC_1 && kc <= KC_0) { return kc - KC_1; }
+    if (kc == KC_MINS) { return 10; }
+    if (kc == KC_EQL) { return 11; }
+    return -1;
+}
+
+// Keys fn_lock_send can replay: plain and modded keys (register_code16) and this
+// board's own keys (process_record_kb). process_record_quantum is skipped on that
+// path, so other QMK keycodes would do nothing; KC_TRNS would type nothing.
+static bool fn_lock_can_send(uint16_t kc) {
+    if (kc == KC_TRNS) { return false; }
+    return IS_QK_BASIC(kc) || IS_QK_MODS(kc) || IS_QK_KB(kc);
+}
+
+// Press or release kc as if its key were hit: board keys go through process_record_kb.
+static void fn_lock_send(uint16_t kc, keyrecord_t *record) {
+    fn_lock_busy = true;
+    bool normal  = process_record_kb(kc, record);
+    fn_lock_busy = false;
+    if (normal && (IS_QK_BASIC(kc) || IS_QK_MODS(kc))) {
+        if (record->event.pressed) {
+            register_code16(kc);
+        } else {
+            unregister_code16(kc);
+        }
+    }
+}
+
+bool process_fn_lock(uint16_t keycode, keyrecord_t *record) {
+    static uint16_t fn_press_time, fn_last_tap;
+    static bool     fn_clean, fn_tapped_once;
+
+    if (fn_lock_busy) { return true; }
+
+    if (keycode == MO(MAC_FN) || keycode == MO(WIN_FN)) {
+        if (record->event.pressed) {
+            fn_press_time = timer_read();
+            fn_clean      = true;
+        } else if (fn_clean && timer_elapsed(fn_press_time) < FN_LOCK_TAP_MS) {
+            if (fn_tapped_once && timer_elapsed(fn_last_tap) < FN_LOCK_DOUBLE_MS) {
+                fn_lock        = !fn_lock;
+                fn_tapped_once = false;
+            } else {
+                fn_tapped_once = true;
+                fn_last_tap    = timer_read();
+            }
+        } else {
+            fn_tapped_once = false;
+        }
+        return true;
+    }
+    if (record->event.pressed) { // any other key cancels a pending tap
+        fn_clean       = false;
+        fn_tapped_once = false;
+    }
+
+    uint8_t base = get_highest_layer(default_layer_state); // MAC_BASE or WIN_BASE
+    int8_t  i    = number_row_index(keymap_key_to_keycode(base, record->event.key));
+    if (i < 0) { return true; }
+
+    if (record->event.pressed) {
+        if (!fn_lock) { return true; }
+        if (get_mods() | get_oneshot_mods()) { return true; }
+        if (get_highest_layer(layer_state | default_layer_state) != base) { return true; }
+        uint16_t kc     = keymap_key_to_keycode(base + 1, record->event.key); // the Fn layer
+        if (!fn_lock_can_send(kc)) { return true; }
+        fn_lock_held[i] = kc;
+        fn_lock_send(kc, record);
+        return false;
+    }
+    if (fn_lock_held[i] != KC_NO) { // release exactly what the press sent
+        fn_lock_send(fn_lock_held[i], record);
+        fn_lock_held[i] = KC_NO;
+        return false;
+    }
+    return true;
+}
+
 void toggle_link_frow(void) {
 #ifdef FROW_COL_F1
     user_config.link_frow ^= 1 << dev_info.link_mode;

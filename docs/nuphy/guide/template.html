@@ -28,7 +28,7 @@
   --coral: oklch(63% 0.17 35);
   --led-blue: oklch(66% 0.17 258); --led-green: oklch(74% 0.19 145); --led-yellow: oklch(86% 0.16 95);
   --led-cyan: oklch(82% 0.12 200); --led-white: oklch(97% 0 0); --led-red: oklch(64% 0.21 27);
-  --led-orange: oklch(76% 0.16 60); --led-magenta: oklch(66% 0.24 340); --led-off: oklch(34% 0.005 250); --led-fx: oklch(55% 0.08 300);
+  --led-orange: oklch(76% 0.16 60); --led-magenta: oklch(66% 0.24 340); --led-violet: oklch(58% 0.22 300); --led-off: oklch(34% 0.005 250); --led-fx: oklch(55% 0.08 300);
   --display: "Barlow Condensed", "Arial Narrow", sans-serif;
   --body: "Barlow", "Helvetica Neue", Arial, sans-serif;
   --legend: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
@@ -106,7 +106,7 @@ dd small { display: block; color: var(--ink-2); font-size: 13.5px; line-height: 
 .strip i.dim { opacity: .35; }
 .b { background: var(--led-blue) !important; } .g { background: var(--led-green) !important; } .y { background: var(--led-yellow) !important; }
 .c { background: var(--led-cyan) !important; } .w { background: var(--led-white) !important; }
-.r { background: var(--led-red) !important; } .o { background: var(--led-orange) !important; } .mg { background: var(--led-magenta) !important; }
+.r { background: var(--led-red) !important; } .o { background: var(--led-orange) !important; } .mg { background: var(--led-magenta) !important; } .v { background: var(--led-violet) !important; }
 .muted { color: var(--ink-2); }
 table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
 th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
@@ -193,6 +193,7 @@ a:focus-visible { outline: 2px solid var(--fn); outline-offset: 2px; }
         <h3>Right · <!--if numpad-->numpad &amp; <!--endif-->power</h3>
         <div class="leds">
 <!--if numpad-->          {{STRIP w fx*}}<span><b>Num Lock</b> on</span>
+<!--endif--><!--if !frow-->          {{STRIP v*}}<span><b>Fn lock</b> on: the number row works as if Fn were held.</span>
 <!--endif-->          {{STRIP _* y y y}}<span><b>Battery</b>, one LED per 20%: <span style="color:var(--led-green)">green</span> over 80%, <span style="color:var(--led-yellow)">yellow</span>, <span style="color:var(--led-orange)">orange</span>, <span style="color:var(--led-red)">red</span> at 20% or less. Shown at power-on, when you plug in, and with {{fn BAT_SHOW}}. The top LED breathes while charging.</span>
           {{STRIP fx* r}}<span><b>Charge soon</b>: the bottom LED pulses red below 20%.</span>
           {{STRIP _* w.dim w w}}<span><b>You changed a setting</b>: white, lit LEDs show your choice, dim ones the other options. Shown for 2 s.</span>
@@ -223,6 +224,7 @@ a:focus-visible { outline: 2px solid var(--fn); outline-offset: 2px; }
           <tr><td>With Fn + Shift</td><td>F1–F12</td><td>Media keys</td></tr>
         </table></div>
         <p class="muted" style="margin-top:10px">With no F row, F1–F12 and the media keys sit on the number row, and Fn + Esc types a backtick.</p>
+        <p class="muted" style="margin-top:6px"><span class="k fn">Fn</span> ×2: <b>Fn lock</b>, the number row works as if Fn were held. ×2 again to turn it off.</p>
       </div>
 <!--endif-->      <div class="block">
         <h3>Backlight</h3>
