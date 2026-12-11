@@ -419,6 +419,8 @@ uint16_t keymap_key_to_keycode(uint8_t layer, keypos_t key) {
  * @brief  Fn lock (no F row): double-tap Fn, alone, to toggle. While on, a bare
  *         number-row key (1-0, -, =) acts as Fn + that key, read from the Fn layer
  *         so VIA remaps follow. With a modifier or Fn held the key is unchanged.
+ *         Fn-layer keys that are transparent, or that only QMK's own keycode
+ *         handling understands (e.g. RM_*), are not replayed: the key stays normal.
  */
 #define FN_LOCK_TAP_MS    200 // max hold for one Fn tap
 #define FN_LOCK_DOUBLE_MS 400 // max time from first tap release to second
@@ -435,12 +437,20 @@ static int8_t number_row_index(uint16_t kc) {
     return -1;
 }
 
+// Keys fn_lock_send can replay: plain and modded keys (register_code16) and this
+// board's own keys (process_record_kb). process_record_quantum is skipped on that
+// path, so other QMK keycodes would do nothing; KC_TRNS would type nothing.
+static bool fn_lock_can_send(uint16_t kc) {
+    if (kc == KC_TRNS) { return false; }
+    return IS_QK_BASIC(kc) || IS_QK_MODS(kc) || IS_QK_KB(kc);
+}
+
 // Press or release kc as if its key were hit: board keys go through process_record_kb.
 static void fn_lock_send(uint16_t kc, keyrecord_t *record) {
     fn_lock_busy = true;
     bool normal  = process_record_kb(kc, record);
     fn_lock_busy = false;
-    if (normal) {
+    if (normal && (IS_QK_BASIC(kc) || IS_QK_MODS(kc))) {
         if (record->event.pressed) {
             register_code16(kc);
         } else {
@@ -486,6 +496,7 @@ bool process_fn_lock(uint16_t keycode, keyrecord_t *record) {
         if (get_mods() | get_oneshot_mods()) { return true; }
         if (get_highest_layer(layer_state | default_layer_state) != base) { return true; }
         uint16_t kc     = keymap_key_to_keycode(base + 1, record->event.key); // the Fn layer
+        if (!fn_lock_can_send(kc)) { return true; }
         fn_lock_held[i] = kc;
         fn_lock_send(kc, record);
         return false;
