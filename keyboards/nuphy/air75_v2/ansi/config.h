@@ -49,6 +49,13 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
  
 #define DYNAMIC_KEYMAP_MACRO_DELAY          8
 
+// VIA macro bank: 32 slots instead of the QMK default 16. The count is
+// reported to VIA over the standard protocol (id_dynamic_keymap_macro_get_count)
+// and does not change the NVM layout: macro storage is one shared NUL-separated
+// buffer (DYNAMIC_KEYMAP_MACRO_EEPROM_ADDR..end), so existing slots 0-15 keep
+// their meaning and content. Keycode space allows up to 128 (QK_MACRO..QK_MACRO_MAX).
+#define DYNAMIC_KEYMAP_MACRO_COUNT          32
+
 #define WAIT_US_TIMER                       GPTD14
 // WS2812 timing (NuPhy's values), for QMK's driver and the side strip
 #define WS2812_TIMING                       850
