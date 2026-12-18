@@ -85,6 +85,13 @@ typedef enum {
     NUPHY_SEQ_STATUS_EXTENDED,   // exactly one terminal marker seen
     // A second marker, or content after the marker, is a non-terminal error.
     NUPHY_SEQ_STATUS_ERR_NONTERMINAL,
+    // An extended macro must not leave keys pressed: every key-down needs a
+    // matching key-up (LIFO order) before the terminal marker. An unmatched
+    // down, an up with nothing held, a crossed release, or a down stack
+    // deeper than NUPHY_W_STACK_MAX is rejected before any side effect —
+    // otherwise the no-op switch path (already-active target or wired) would
+    // leave the key pressed indefinitely.
+    NUPHY_SEQ_STATUS_ERR_UNBALANCED,
     NUPHY_SEQ_STATUS_ERR_BAD_CHANNEL,
     NUPHY_SEQ_STATUS_ERR_TRUNCATED,
     NUPHY_SEQ_STATUS_ERR_SYNTAX,
@@ -106,6 +113,9 @@ typedef struct {
 #define NUPHY_W_PEND_SIZE 48
 #define NUPHY_W_MARKER_PREFIX_LEN 8
 #define NUPHY_W_MARKER_TOKEN_MAX 8
+// Bound for unmatched key-down tracking. Chords are a handful of keys;
+// deeper stacks are rejected instead of risking unbounded state.
+#define NUPHY_W_STACK_MAX 16
 
 typedef struct {
     nuphy_w_state_t state;
@@ -118,6 +128,8 @@ typedef struct {
     uint8_t pend_pos;                // next byte to feed from the queue
     uint8_t action_type;   // tap/down/up pending in ACTION_KEY
     uint8_t delay_digits;  // digit count of the delay being parsed
+    uint8_t held_stack[NUPHY_W_STACK_MAX]; // unmatched key-downs, LIFO
+    uint8_t held_depth;
     uint32_t ms_acc;       // delay accumulation
     uint16_t consumed;     // bytes pulled from the getter
     uint8_t markers;       // markers seen (scan bookkeeping)

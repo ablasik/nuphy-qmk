@@ -33,6 +33,10 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 //   '[' followed by the marker.
 // - The marker must be terminal: after it, only NUL bytes may appear. A
 //   second marker or trailing content is ERR_NONTERMINAL.
+// - The marker must be balanced: every key-down needs a matching key-up in
+//   LIFO order before it, or the sequence is ERR_UNBALANCED. Without this,
+//   an unmatched down plus a no-op switch (already-active target or wired)
+//   would leave the key pressed indefinitely.
 // - Re-injection uses a bounded queue with head insertion. Every failed
 //   attempt strictly shrinks the live byte count (one byte is emitted as a
 //   character), so growth is impossible for well-formed inputs; a queue
@@ -189,6 +193,20 @@ static bool nuphy_w_feed(nuphy_seq_walker_t *w, uint8_t b, nuphy_seq_event_t *ev
         ev->value = b;
         ev->ms = 0;
         w->action_count++;
+        if (ev->kind == NUPHY_EV_DOWN) {
+            if (w->held_depth >= NUPHY_W_STACK_MAX) {
+                nuphy_w_fail(w, ev, NUPHY_SEQ_STATUS_ERR_UNBALANCED);
+                return true;
+            }
+            w->held_stack[w->held_depth++] = b;
+        } else if (ev->kind == NUPHY_EV_UP) {
+            // Strict LIFO: an up must release the most recent unmatched down.
+            if (w->held_depth == 0 || w->held_stack[w->held_depth - 1] != b) {
+                nuphy_w_fail(w, ev, NUPHY_SEQ_STATUS_ERR_UNBALANCED);
+                return true;
+            }
+            w->held_depth--;
+        }
         w->state = NUPHY_W_STATE_NORMAL;
         return true;
 
@@ -277,6 +295,12 @@ static bool nuphy_w_feed(nuphy_seq_walker_t *w, uint8_t b, nuphy_seq_event_t *ev
                     }
                 }
                 if (same) {
+                    if (w->held_depth != 0) {
+                        // Keys still pressed at the marker: the no-op switch
+                        // paths would never release them. Reject.
+                        nuphy_w_fail(w, ev, NUPHY_SEQ_STATUS_ERR_UNBALANCED);
+                        return true;
+                    }
                     w->markers++;
                     w->channel = nuphy_seq_channel_values[c];
                     w->state = NUPHY_W_STATE_MARKER_TAIL;
