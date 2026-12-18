@@ -1,5 +1,7 @@
 SRC += user_kb.c
 SRC += rf.c
+SRC += nuphy_seq.c
+SRC += nuphy_seq_grammar.c
 # RGB matrix: QMK's WS2812 driver behind a thin custom driver (ws2812_side_driver.c)
 WS2812_DRIVER_REQUIRED = yes
 SRC += ws2812_side_driver.c
