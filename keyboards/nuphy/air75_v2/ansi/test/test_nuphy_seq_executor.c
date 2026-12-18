@@ -109,24 +109,61 @@ static void test_order_and_hold(void) {
     assert(!release_macro(0));
 }
 
-// 2. Held key at the marker: released before the switch.
-static void test_held_key_release(void) {
+// 2. Unmatched DOWN before the marker: rejected before execution, even when
+//    the switch target differs (review finding: it would leave the key held).
+static void test_unbalanced_rejected(void) {
     doubles_reset();
     const uint8_t seg[] = {DOWN(0x2C), MK_PRE, MK_R, MK_END};
     load_one(seg, sizeof(seg));
-    dev_info.link_mode = LINK_BT_1; // start BT1, switch to RF (0)
+    dev_info.link_mode = LINK_BT_1; // target RF differs from the start link
 
-    assert(press_macro(0));
+    assert(press_macro(0)); // consumed: rejected, nothing runs
     pump(700);
 
     assert(!nuphy_seq_busy());
-    int i_down = log_index_of("down", 0);
-    int i_break = log_index_of("break", 0);
-    int i_cmd = log_index_of("cmd", 0);
-    assert(i_down >= 0);
-    assert(i_break > i_down); // release happened
-    assert(i_cmd > i_break);  // ... before the switch
-    assert(dev_info.link_mode == LINK_RF_24);
+    assert(g_log_count == 0);
+    assert(dev_info.link_mode == LINK_BT_1);
+}
+
+// 2b. Regression for the review finding: unmatched DOWN followed by a marker
+//     that hits a NO-OP switch path (already-active target, wired). Before
+//     balance validation this registered the key and then skipped the release,
+//     leaving it pressed indefinitely. Now the macro is rejected up front.
+static void test_unbalanced_noop_paths_rejected(void) {
+    const uint8_t seg[] = {DOWN(0x2C), MK_PRE, MK_1, MK_END};
+
+    // Already on the target channel.
+    doubles_reset();
+    load_one(seg, sizeof(seg));
+    dev_info.link_mode = LINK_BT_1; // marker target == active link
+    assert(press_macro(0));
+    pump(700);
+    assert(!nuphy_seq_busy());
+    assert(g_log_count == 0); // key never pressed -> nothing can stick
+    assert(log_count_of("down") == 0 && log_count_of("break") == 0);
+    assert(dev_info.link_mode == LINK_BT_1);
+
+    // Wired mode.
+    doubles_reset();
+    load_one(seg, sizeof(seg));
+    dev_info.link_mode = LINK_USB;
+    assert(press_macro(0));
+    pump(700);
+    assert(!nuphy_seq_busy());
+    assert(g_log_count == 0);
+    assert(log_count_of("down") == 0);
+    assert(dev_info.link_mode == LINK_USB);
+
+    // Sanity: the same macro shape WITH a matching up runs normally.
+    doubles_reset();
+    const uint8_t seg_ok[] = {DOWN(0x2C), UP(0x2C), MK_PRE, MK_1, MK_END};
+    load_one(seg_ok, sizeof(seg_ok));
+    dev_info.link_mode = LINK_BT_2;
+    assert(press_macro(0));
+    pump(700);
+    assert(!nuphy_seq_busy());
+    assert(log_count_of("down") == 1 && log_count_of("up") == 1);
+    assert(dev_info.link_mode == LINK_BT_1);
 }
 
 // 3. Explicit down/up pair: nothing held at the marker -> no break call,
@@ -159,23 +196,8 @@ static void test_drain_pre_timeout(void) {
     assert(log_count_of("down") == 1 && log_count_of("up") == 1); // tap ran
     assert(log_count_of("cmd") == 0);                             // no switch
     assert(log_count_of("setlink") == 0);
-    assert(log_count_of("break") == 1); // stale queue dropped, keys released
+    assert(log_count_of("break") == 1); // stale queue dropped
     assert(dev_info.link_mode == LINK_BT_2); // unchanged
-
-    // Variant: a held key plus a stuck queue. The pre-switch drain must abort
-    // BEFORE the release stage; if the drain were skipped, the release's
-    // queue-clear would unblock the post-drain and the switch would run.
-    doubles_reset();
-    dev_info.link_mode = LINK_BT_2;
-    g_queue_empty = false;
-    const uint8_t seg_held[] = {DOWN(0x2C), MK_PRE, MK_1, MK_END};
-    load_one(seg_held, sizeof(seg_held));
-    assert(press_macro(0));
-    pump(800);
-    assert(!nuphy_seq_busy());
-    assert(log_count_of("cmd") == 0);   // aborted, no switch
-    assert(log_count_of("break") == 1); // one abort cleanup only
-    assert(dev_info.link_mode == LINK_BT_2);
 }
 
 // 5. Drain POST timeout: release flush never completes -> abort, no switch.
@@ -326,7 +348,8 @@ static void test_aborted_buffer_noop(void) {
 
 int main(void) {
     test_order_and_hold();
-    test_held_key_release();
+    test_unbalanced_rejected();
+    test_unbalanced_noop_paths_rejected();
     test_drain_order();
     test_drain_pre_timeout();
     test_drain_post_timeout();

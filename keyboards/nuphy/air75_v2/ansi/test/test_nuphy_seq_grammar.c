@@ -314,6 +314,70 @@ static void test_full_buffer_no_nul_exhausts(void) {
     assert(r.status == NUPHY_SEQ_STATUS_NORMAL);
 }
 
+// ---- balance (review finding: unmatched DOWN must not reach the switch) ----
+
+static void test_unbalanced_down_at_marker(void) {
+    // a key-down with no matching up, then the marker
+    uint8_t seg[] = {SS_QMK_PREFIX, SS_DOWN_CODE, 0x2C,
+                     '[', '[', 'N', 'U', 'P', 'H', 'Y', ':', 'R', 'F', ']', ']', 0};
+    nuphy_seq_scan_result_t r = scan_bytes(seg, LEN(seg));
+    assert(r.status == NUPHY_SEQ_STATUS_ERR_UNBALANCED);
+}
+
+static void test_balanced_chord_then_marker_ok(void) {
+    // down E1, down E7, up E7, up E1, then the marker: balanced, valid
+    uint8_t seg[] = {SS_QMK_PREFIX, SS_DOWN_CODE, 0xE1,
+                     SS_QMK_PREFIX, SS_DOWN_CODE, 0xE7,
+                     SS_QMK_PREFIX, SS_UP_CODE, 0xE7,
+                     SS_QMK_PREFIX, SS_UP_CODE, 0xE1,
+                     '[', '[', 'N', 'U', 'P', 'H', 'Y', ':', 'B', 'L', '_', '1', ']', ']', 0};
+    nuphy_seq_scan_result_t r = scan_bytes(seg, LEN(seg));
+    assert(r.status == NUPHY_SEQ_STATUS_EXTENDED);
+    assert(r.channel == 1);
+}
+
+static void test_stray_up_rejected(void) {
+    // an up with nothing held, then the marker
+    uint8_t seg[] = {SS_QMK_PREFIX, SS_UP_CODE, 0x2C,
+                     '[', '[', 'N', 'U', 'P', 'H', 'Y', ':', 'R', 'F', ']', ']', 0};
+    nuphy_seq_scan_result_t r = scan_bytes(seg, LEN(seg));
+    assert(r.status == NUPHY_SEQ_STATUS_ERR_UNBALANCED);
+}
+
+static void test_crossed_releases_rejected(void) {
+    // down A, down B, up A (crossed), then the marker
+    uint8_t seg[] = {SS_QMK_PREFIX, SS_DOWN_CODE, 0x2C,
+                     SS_QMK_PREFIX, SS_DOWN_CODE, 0x2D,
+                     SS_QMK_PREFIX, SS_UP_CODE, 0x2C,
+                     '[', '[', 'N', 'U', 'P', 'H', 'Y', ':', 'R', 'F', ']', ']', 0};
+    nuphy_seq_scan_result_t r = scan_bytes(seg, LEN(seg));
+    assert(r.status == NUPHY_SEQ_STATUS_ERR_UNBALANCED);
+}
+
+static void test_stack_overflow_rejected(void) {
+    // more unmatched downs than the stack holds, then the marker
+    uint8_t seg[64];
+    uint16_t n = 0;
+    for (int i = 0; i < NUPHY_W_STACK_MAX + 1; i++) {
+        seg[n++] = SS_QMK_PREFIX;
+        seg[n++] = SS_DOWN_CODE;
+        seg[n++] = (uint8_t)(0x20 + i);
+    }
+    const char *mk = "[[NUPHY:RF]]";
+    memcpy(seg + n, mk, 12);
+    n += 12;
+    seg[n++] = 0;
+    nuphy_seq_scan_result_t r = scan_bytes(seg, n);
+    assert(r.status == NUPHY_SEQ_STATUS_ERR_UNBALANCED);
+}
+
+static void test_unbalanced_plain_macro_unchanged(void) {
+    // ordinary macro (no marker) with an unmatched down keeps stock semantics
+    uint8_t seg[] = {SS_QMK_PREFIX, SS_DOWN_CODE, 0x2C, 'x', 0};
+    nuphy_seq_scan_result_t r = scan_bytes(seg, LEN(seg));
+    assert(r.status == NUPHY_SEQ_STATUS_NORMAL);
+}
+
 int main(void) {
     test_empty_segment();
     test_plain_macro_unchanged();
@@ -339,6 +403,12 @@ int main(void) {
     test_marker_token_overflow_is_literal();
     test_chars_and_text();
     test_full_buffer_no_nul_exhausts();
+    test_unbalanced_down_at_marker();
+    test_balanced_chord_then_marker_ok();
+    test_stray_up_rejected();
+    test_crossed_releases_rejected();
+    test_stack_overflow_rejected();
+    test_unbalanced_plain_macro_unchanged();
     printf("all grammar tests passed\n");
     return 0;
 }
