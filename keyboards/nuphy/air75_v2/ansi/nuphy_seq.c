@@ -24,12 +24,32 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 // - Delays and the inter-action interval are timer-driven (timer_read32 /
 //   timer_elapsed32, wrap-safe), so key scanning, radio servicing and the
 //   watchdog are never stalled by a long sequence delay.
+// - Taps are scheduled, not blocking: register_code on one tick,
+//   unregister_code after NUPHY_SEQ_TAP_HOLD_MS (default 50 ms, matching the
+//   stock COMBO_HOLD_MS rationale: the 2 ms TAP_CODE_DELAY used by tap_code()
+//   proved too short for some hosts over Bluetooth/2.4G).
 // - The switch itself reuses uart_send_cmd(), which blocks ~20 ms like the
 //   stock key-release path does; it runs from housekeeping context, the same
 //   context as every other key event.
 // - Literal characters go through send_char_with_delay(), the same function
 //   the stock macro path uses; those calls block for a few interval-ms each,
 //   mirroring upstream macro behaviour.
+//
+// Switch flow (supervisor review 2026-12-18):
+//   1. SWITCH_CHECK: skip everything below when the keyboard is wired or
+//      already on the target channel (stock no-op policy) — no break_all_key,
+//      no drain, no switch command.
+//   2. DRAIN_PRE: wait for the RF report queue to empty so the macro's HID
+//      reports are delivered on the source connection before anything else
+//      happens (bounded by NUPHY_SEQ_DRAIN_TIMEOUT_MS).
+//   3. RELEASE: release held keys with break_all_key() (only when keys are
+//      actually held), which also drops stale queued reports.
+//   4. DRAIN_POST: wait for the release report to flush (queue empty plus a
+//      short guard), bounded the same way.
+//   5. SWITCH: dispatch through the stock helpers.
+//   If delivery cannot complete within a stage timeout, the sequence aborts
+//   WITHOUT switching: stale queued reports are dropped (they must not surface
+//   on a different host later) and held keys are released.
 //
 // Safety notes:
 // - The segment is fully validated by the grammar walker before the first
@@ -65,17 +85,25 @@ _Static_assert(SS_QMK_PREFIX == 1 && SS_TAP_CODE == 1 && SS_DOWN_CODE == 2 &&
                    SS_UP_CODE == 3 && SS_DELAY_CODE == 4,
                "Send String opcodes drifted from nuphy_seq_grammar.h");
 
-// Inter-action pause after each tap/down/up/delay, matching the interval the
-// stock macro playback uses (DYNAMIC_KEYMAP_MACRO_DELAY, config.h).
+// Inter-action pause after each scheduled key event, matching the interval
+// the stock macro playback uses (DYNAMIC_KEYMAP_MACRO_DELAY, config.h).
 #define NUPHY_SEQ_INTERVAL DYNAMIC_KEYMAP_MACRO_DELAY
 
-// Conservative guard after the last HID action before the switch command:
-// long enough for queued wireless reports to flush at the stock pacing.
-// Pending hardware validation; tune from TEST_REPORT measurements if needed.
+// Hold time between key-down and key-up for scheduled taps. Compile-time
+// configurable; default matches the stock combo hold rationale in ansi.c
+// (2 ms TAP_CODE_DELAY proved too short for some hosts over BT/2.4G).
+#ifndef NUPHY_SEQ_TAP_HOLD_MS
+#define NUPHY_SEQ_TAP_HOLD_MS 50
+#endif
+
+// Short guard after the release report, on top of the queue-empty check, so
+// the radio has time to flush before CMD_SET_LINK. Pending hardware
+// validation; tune from TEST_REPORT measurements if needed.
 #define NUPHY_SEQ_SWITCH_GUARD_MS 100
 
-// Hard bound for the drain wait; after it the switch proceeds best-effort.
-#define NUPHY_SEQ_DRAIN_MAX_MS 300
+// Per-stage bound for waiting on the RF report queue. If the queue cannot
+// empty within this window, the switch is aborted (delivery not confirmed).
+#define NUPHY_SEQ_DRAIN_TIMEOUT_MS 300
 
 // Held-key tracking depth (modifiers plus a few keys). On overflow the extra
 // keys are still sent, just not individually tracked; the switch path calls
@@ -85,10 +113,13 @@ _Static_assert(SS_QMK_PREFIX == 1 && SS_TAP_CODE == 1 && SS_DOWN_CODE == 2 &&
 typedef enum {
     SEQ_IDLE = 0,
     SEQ_RUN,
+    SEQ_TAP_HOLD,
     SEQ_INTERVAL,
     SEQ_DELAY,
-    SEQ_SWITCH_PREP,
-    SEQ_SWITCH_DRAIN,
+    SEQ_SWITCH_CHECK,
+    SEQ_DRAIN_PRE,
+    SEQ_RELEASE,
+    SEQ_DRAIN_POST,
 } seq_state_t;
 
 static struct {
@@ -96,15 +127,14 @@ static struct {
     nuphy_seq_walker_t walker;
     uint8_t channel;         // target link value (nuphy_seq_channel_values)
     uint8_t start_link;      // dev_info.link_mode at start, for cancel checks
+    uint8_t pending_kc;      // keycode of the tap currently held
     uint32_t delay_ms;       // current delay length
     uint32_t deadline;       // timer_read32() reference for waits
     uint8_t held[NUPHY_SEQ_HELD_MAX];
     uint8_t held_count;
-    uint16_t owned;          // QK_MACRO keycode whose press/release we consumed, 0 = none
     bool running;
 } seq = {
     .state = SEQ_IDLE,
-    .owned = 0,
 };
 
 // ---------------------------------------------------------------------------
@@ -218,6 +248,16 @@ static void nuphy_seq_abort(bool release_keys) {
     nuphy_seq_finish();
 }
 
+// Delivery of the macro's reports cannot be confirmed (queue stuck, e.g.
+// source disconnected). Abort WITHOUT switching: drop the queued reports so
+// stale keys cannot surface on a different host later, release anything held,
+// and leave the channel alone.
+static void nuphy_seq_abort_delivery_failed(void) {
+    break_all_key(); // releases held keys and clears the stale queue
+    seq.held_count = 0;
+    nuphy_seq_finish();
+}
+
 bool nuphy_seq_busy(void) { return seq.state != SEQ_IDLE; }
 
 bool nuphy_seq_handle_keycode(uint16_t keycode, keyrecord_t *record) {
@@ -225,9 +265,8 @@ bool nuphy_seq_handle_keycode(uint16_t keycode, keyrecord_t *record) {
         return false;
     }
     if (record->event.pressed) {
-        if (seq.running || seq.owned != 0) {
-            seq.owned = keycode; // busy: reject with no side effect
-            return true;
+        if (seq.running) {
+            return true; // busy: reject with no side effect
         }
         if (keycode - QK_MACRO >= DYNAMIC_KEYMAP_MACRO_COUNT) {
             return false; // let the core reject out-of-range ids as before
@@ -251,8 +290,7 @@ bool nuphy_seq_handle_keycode(uint16_t keycode, keyrecord_t *record) {
             return false; // ordinary macro: exact stock playback path
         }
         if (scan.status != NUPHY_SEQ_STATUS_EXTENDED) {
-            seq.owned = keycode; // invalid extended macro: consume, run nothing
-            return true;
+            return true; // invalid extended macro: consume, run nothing
         }
         seq.channel    = scan.channel;
         seq.start_link = dev_info.link_mode;
@@ -262,13 +300,11 @@ bool nuphy_seq_handle_keycode(uint16_t keycode, keyrecord_t *record) {
         nuphy_seq_walker_init(&seq.walker, nuphy_seq_src_getter, NULL);
         seq.state   = SEQ_RUN;
         seq.running = true;
-        seq.owned   = keycode;
         return true;
     }
-    if (keycode == seq.owned) {
-        seq.owned = 0;
-        return true;
-    }
+    // Release events are never consumed: the QMK core ignores QK_MACRO
+    // releases, and not tracking them keeps the sequencer safe when a
+    // release is lost (e.g. layer switch while the key is held).
     return false;
 }
 
@@ -295,9 +331,14 @@ void nuphy_seq_task(void) {
             }
             switch (ev.kind) {
             case NUPHY_EV_TAP:
-                tap_code(ev.value);
-                seq.deadline = timer_read32();
-                seq.state    = SEQ_INTERVAL;
+                // Scheduled tap: down now, up after the hold time. tap_code()
+                // would hold only TAP_CODE_DELAY (2 ms), which stock nuphy
+                // code documents as too short over BT/2.4G.
+                register_code(ev.value);
+                nuphy_seq_track_down(ev.value);
+                seq.pending_kc = ev.value;
+                seq.deadline   = timer_read32();
+                seq.state      = SEQ_TAP_HOLD;
                 return;
             case NUPHY_EV_DOWN:
                 register_code(ev.value);
@@ -320,7 +361,7 @@ void nuphy_seq_task(void) {
                 seq.state    = SEQ_DELAY;
                 return;
             case NUPHY_EV_MARKER:
-                seq.state = SEQ_SWITCH_PREP;
+                seq.state = SEQ_SWITCH_CHECK;
                 return;
             case NUPHY_EV_ERR:
                 // Validated before start; a mid-run error means buffer
@@ -346,21 +387,55 @@ void nuphy_seq_task(void) {
             seq.state = SEQ_RUN;
         }
         break;
-    case SEQ_SWITCH_PREP:
-        // Mirrors the stock switch: release everything and drop stale queued
-        // reports, then wait for the releases to flush before switching.
-        break_all_key();
-        seq.held_count = 0;
-        seq.deadline   = timer_read32();
-        seq.state      = SEQ_SWITCH_DRAIN;
+    case SEQ_TAP_HOLD:
+        if (timer_elapsed32(seq.deadline) >= NUPHY_SEQ_TAP_HOLD_MS) {
+            unregister_code(seq.pending_kc);
+            nuphy_seq_track_up(seq.pending_kc);
+            seq.deadline = timer_read32();
+            seq.state    = SEQ_INTERVAL;
+        }
         break;
-    case SEQ_SWITCH_DRAIN: {
-        uint32_t waited = timer_elapsed32(seq.deadline);
-        bool drained    = (dev_info.rf_state != RF_CONNECT) || rf_queue.is_empty();
-        if ((waited >= NUPHY_SEQ_SWITCH_GUARD_MS && drained) ||
-            waited >= NUPHY_SEQ_SWITCH_GUARD_MS + NUPHY_SEQ_DRAIN_MAX_MS) {
+    case SEQ_SWITCH_CHECK:
+        // Stock no-op policy: wired keyboards ignore wireless switch keys,
+        // and switching to the already-active channel does nothing. In both
+        // cases the preceding actions have run; skip release/drain/switch.
+        if (dev_info.link_mode == LINK_USB || dev_info.link_mode == seq.channel) {
+            nuphy_seq_finish();
+            return;
+        }
+        seq.deadline = timer_read32();
+        seq.state    = SEQ_DRAIN_PRE;
+        break;
+    case SEQ_DRAIN_PRE:
+        // Let the macro's HID reports leave the MCU first, on the source
+        // connection, before any release or switch.
+        if (rf_queue.is_empty()) {
+            seq.deadline = timer_read32();
+            seq.state    = SEQ_RELEASE;
+        } else if (timer_elapsed32(seq.deadline) >= NUPHY_SEQ_DRAIN_TIMEOUT_MS) {
+            nuphy_seq_abort_delivery_failed();
+        }
+        break;
+    case SEQ_RELEASE:
+        // Release held keys (if any). break_all_key() also drops stale queued
+        // reports, so nothing old can surface after the link change.
+        if (seq.held_count > 0) {
+            break_all_key();
+            seq.held_count = 0;
+        }
+        seq.deadline = timer_read32();
+        seq.state    = SEQ_DRAIN_POST;
+        break;
+    case SEQ_DRAIN_POST: {
+        // Let the release report flush, plus a short guard for the radio.
+        uint32_t waited  = timer_elapsed32(seq.deadline);
+        bool drained     = rf_queue.is_empty();
+        bool guard_done  = waited >= NUPHY_SEQ_SWITCH_GUARD_MS;
+        if (drained && guard_done) {
             nuphy_seq_do_switch();
             nuphy_seq_finish();
+        } else if (waited >= NUPHY_SEQ_DRAIN_TIMEOUT_MS) {
+            nuphy_seq_abort_delivery_failed();
         }
         break;
     }
