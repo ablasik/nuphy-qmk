@@ -4,6 +4,13 @@ All notable changes to the nuphy-qmk firmware. The format follows [Keep a Change
 
 Write entries for people who type on the keyboard: what changes for them, not how the code changed. Note which boards an entry applies to when it isn't all of them.
 
+## [Unreleased]
+
+### Added
+
+- Air60 V2, Air75 V2 and Air96 V2 (ANSI): VIA now shows 32 macro slots (M0-M31) instead of 16. Existing macros keep their slot and content; macro storage layout is unchanged.
+- Air60 V2, Air75 V2 and Air96 V2 (ANSI): wireless switching sequences for VIA macros. A macro can end with exactly one marker — `[[NUPHY:BL_1]]`, `[[NUPHY:BL_2]]`, `[[NUPHY:BL_3]]` or `[[NUPHY:RF]]` — after normal keys, chords, text and delays. The keyboard sends the macro's keys first, then switches to that Bluetooth profile or 2.4 GHz, using the same switch path as Fn+1..4 / Fn+Tab. Markers only work on this firmware; other firmware types them as plain text, so remove them before restoring a config to stock firmware. Invalid sequences run nothing at all: bad or missing marker, text after the marker, more than one marker, or a key still held down at the marker (every key press in the macro must be released before the switch).
+
 ## [1.2.6] - 2026-11-15
 
 ### Fixed
