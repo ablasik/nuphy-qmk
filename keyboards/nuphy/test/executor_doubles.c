@@ -1,4 +1,4 @@
-/* Test doubles for the executor-level host tests: fake clock, fake macro
+/* Shared test doubles for the executor-level host tests: fake clock, fake macro
  * NVM, fake RF queue, and a call log for every QMK/board function the
  * executor touches. Compiled only by test/run_executor_tests.sh. */
 #include <stdio.h>

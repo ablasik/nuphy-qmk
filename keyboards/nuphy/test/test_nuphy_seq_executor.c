@@ -1,4 +1,4 @@
-/* Executor-level host tests for nuphy_seq.c (review item 4): queue
+/* Shared executor-level host tests for nuphy_seq.c (review item 4): queue
  * ordering, drain timeouts, cancellation, key releases, tap hold timing.
  *
  * Compiled and run by test/run_executor_tests.sh, which stages

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Executor-level host tests for nuphy_seq.c.
+# Shared executor-level host tests for nuphy_seq.c.
 #
 # nuphy_seq.c includes board/QMK headers that cannot compile on the host
 # (user_kb.h pulls in usb_main.h and the full QMK stack). This script stages

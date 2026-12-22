@@ -22,7 +22,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "quantum.h"
 
-// Non-blocking extended macro sequencer for NuPhy wireless switching.
+// Shared non-blocking extended macro sequencer for NuPhy wireless switching.
 //
 // A VIA macro whose stored bytes contain one reserved terminal marker
 // ([[NUPHY:BL_1]], [[NUPHY:BL_2]], [[NUPHY:BL_3]], [[NUPHY:RF]]) is run by

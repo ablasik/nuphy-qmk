@@ -1,4 +1,4 @@
-/* Stub quantum.h for host executor tests. Provides only what nuphy_seq.c
+/* Shared stub quantum.h for host executor tests. Provides only what nuphy_seq.c
  * and the doubles need. Not part of the firmware build. */
 #pragma once
 #include <stdbool.h>

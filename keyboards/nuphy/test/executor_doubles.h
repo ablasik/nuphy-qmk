@@ -1,4 +1,4 @@
-/* Shared test API for the executor-level host tests. Not part of the
+/* NuPhy shared test API for the executor-level host tests. Not part of the
  * firmware build; compiled only by test/run_executor_tests.sh. */
 #pragma once
 

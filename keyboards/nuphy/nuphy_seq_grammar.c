@@ -15,7 +15,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Streaming grammar walker for extended Nuphy VIA macros. See
+// Shared streaming grammar walker for extended NuPhy VIA macros. See
 // nuphy_seq_grammar.h for the wire format and the step contract.
 //
 // Design notes:

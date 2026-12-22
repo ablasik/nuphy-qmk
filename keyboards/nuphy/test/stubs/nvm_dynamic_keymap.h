@@ -1,4 +1,4 @@
-/* Stub nvm_dynamic_keymap.h for host executor tests. */
+/* Shared stub nvm_dynamic_keymap.h for host executor tests. */
 #pragma once
 #include <stdint.h>
 

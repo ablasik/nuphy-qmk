@@ -1,4 +1,4 @@
-/* Stub rf_queue.h for host executor tests; shape mirrors the real header. */
+/* Shared stub rf_queue.h for host executor tests; shape mirrors the real header. */
 #pragma once
 #include "quantum.h"
 

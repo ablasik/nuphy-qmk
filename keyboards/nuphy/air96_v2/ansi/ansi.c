@@ -18,6 +18,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 #include "user_kb.h"
 #include "ansi.h"
 #include "mcu_pwr.h"
+#include "nuphy_seq.h"
 #include "version.h"
 
 // Hold time for synthesized shortcuts. 2ms TAP_CODE_DELAY was too short for
@@ -146,6 +147,14 @@ static bool process_record_nuphy(uint16_t keycode, keyrecord_t *record) {
 
 /* qmk process record */
 bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+
+    // Extended VIA macro sequences (Nuphy wireless switching): intercept
+    // before quantum/via.c runs stock macro playback. Ordinary macros and
+    // all other keycodes pass through unchanged.
+    if (nuphy_seq_handle_keycode(keycode, record)) {
+        return false;
+    }
+
     if (!process_record_user(keycode, record)) {
         return false;
     }
@@ -648,6 +657,8 @@ void housekeeping_task_kb(void) {
     uart_receive_pro();
 
     uart_send_report_repeat();
+
+    nuphy_seq_task();
 
     dev_sts_sync();
 

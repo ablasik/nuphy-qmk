@@ -15,7 +15,7 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// Board adapter for the extended macro sequencer: runs one NVM macro segment
+// Shared NuPhy adapter for the extended macro sequencer: runs one NVM macro segment
 // byte by byte, non-blocking, and dispatches the terminal wireless switch
 // through the same helpers the stock LNK_RF / LNK_BLE1..3 keycodes use
 // (set_link_mode + uart_send_cmd(CMD_SET_LINK), see ansi.c and link_prev()).

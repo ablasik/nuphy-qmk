@@ -1,4 +1,4 @@
-/* Stub user_kb.h for host executor tests: the board's real header pulls in
+/* Shared stub user_kb.h for host executor tests: the board's real header pulls in
  * usb_main.h and the full QMK stack. Values mirror the real board header. */
 #pragma once
 #include "quantum.h"

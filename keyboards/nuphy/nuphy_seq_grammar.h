@@ -17,7 +17,7 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #pragma once
 
-// Streaming grammar walker for extended Nuphy VIA macros. No QMK
+// Shared streaming grammar walker for extended NuPhy VIA macros. No QMK
 // dependencies: this header and nuphy_seq_grammar.c compile on the host for
 // unit tests (see test/test_nuphy_seq_grammar.c).
 //

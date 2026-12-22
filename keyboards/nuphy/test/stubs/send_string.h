@@ -1,4 +1,4 @@
-/* Stub send_string.h for host executor tests. */
+/* Shared stub send_string.h for host executor tests. */
 #pragma once
 #include <stdint.h>
 

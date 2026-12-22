@@ -5,8 +5,8 @@ SPDX-License-Identifier: GPL-2.0-or-later
 Host unit tests for the extended macro grammar walker.
 
 Build and run (no QMK needed):
-  cc -std=c11 -Wall -Wextra -I. ../nuphy_seq_grammar.c test_nuphy_seq_grammar.c -o /tmp/nuphy_seq_test && /tmp/nuphy_seq_test
-(The cc invocation runs from keyboards/nuphy/air75_v2/ansi/test/; see also
+  cc -std=c11 -Wall -Wextra -I.. ../nuphy_seq_grammar.c test_nuphy_seq_grammar.c -o /tmp/nuphy_seq_test && /tmp/nuphy_seq_test
+(The cc invocation runs from keyboards/nuphy/test/; see also
 TEST_REPORT.md.)
 */
 
